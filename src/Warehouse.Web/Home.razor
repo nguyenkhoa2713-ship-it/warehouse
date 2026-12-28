@@ -7,23 +7,31 @@
 </header>
 
 <main>
-    @if (message != "") { <p class="msg" role="status">@message</p> }
-
     @if (http is null)
     {
         <form class="panel login" @onsubmit="Login">
             <h2>Đăng nhập</h2>
-            <label>Tên đăng nhập <input autocomplete="username" @bind="userName" /></label>
-            <label>Mật khẩu <input type="password" autocomplete="current-password" @bind="password" /></label>
-            <button type="submit">Đăng nhập</button>
+            <p class="hint">Xem tồn kho và lập phiếu nhập, xuất.</p>
+            @if (message != "") { <p class="msg error" role="alert">@message</p> }
+            <label>Tên đăng nhập <input autocomplete="username" required @bind="userName" /></label>
+            <label>Mật khẩu <input type="password" autocomplete="current-password" required @bind="password" /></label>
+            <button type="submit" disabled="@busy">@(busy ? "Đang đăng nhập…" : "Đăng nhập")</button>
         </form>
     }
     else
     {
+        @if (message != "")
+        {
+            <p class="msg @(failed ? "error" : "ok")" role="@(failed ? "alert" : "status")">@message</p>
+        }
         <div class="work">
             <div>
                 <section class="panel">
-                    <h2>Phiếu nhập, xuất</h2>
+                    <h2>Lập phiếu</h2>
+                    <div class="tabs" role="group" aria-label="Loại phiếu">
+                        <button type="button" aria-pressed="@(issuing ? "false" : "true")" @onclick="() => issuing = false">Nhập kho</button>
+                        <button type="button" aria-pressed="@(issuing ? "true" : "false")" @onclick="() => issuing = true">Xuất kho</button>
+                    </div>
                     <label>Kho
                         <select @bind="depotId">
                             <option value="0">Chọn kho</option>
@@ -33,21 +41,25 @@
                     <label>Sản phẩm
                         <select @bind="productId">
                             <option value="0">Chọn sản phẩm</option>
-                            @foreach (var p in products) { <option value="@p.Id">@p.Name</option> }
+                            @foreach (var p in products) { <option value="@p.Id">@p.Name (@p.Sku)</option> }
                         </select>
                     </label>
+                    @if (depotId != 0 && productId != 0)
+                    {
+                        <p class="hint">Đang có trong kho này: <strong>@OnHand.ToString("N0")</strong></p>
+                    }
                     <label>Số lượng <input type="number" min="1" @bind="quantity" /></label>
-                    <label>Nhà cung cấp (khi nhập)
-                        <select @bind="supplierId">
-                            <option value="0">Chọn nhà cung cấp</option>
-                            @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
-                        </select>
-                    </label>
-                    <label>Đơn giá nhập (khi nhập) <input type="number" min="0" @bind="unitCost" /></label>
-                    <div class="actions">
-                        <button @onclick="Receive" disabled="@busy">Nhập kho</button>
-                        <button class="alt" @onclick="Issue" disabled="@busy">Xuất kho</button>
-                    </div>
+                    @if (!issuing)
+                    {
+                        <label>Nhà cung cấp
+                            <select @bind="supplierId">
+                                <option value="0">Chọn nhà cung cấp</option>
+                                @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
+                            </select>
+                        </label>
+                        <label>Đơn giá nhập (đồng) <input type="number" min="0" @bind="unitCost" /></label>
+                    }
+                    <button class="wide" @onclick="SaveSlip" disabled="@busy">@(issuing ? "Lưu phiếu xuất" : "Lưu phiếu nhập")</button>
                 </section>
 
                 <details class="panel">
@@ -92,26 +104,29 @@
                 </details>
             </div>
 
-            <section class="panel">
-                <h2>Tồn kho</h2>
-                <input type="search" placeholder="Tìm theo tên sản phẩm" aria-label="Tìm sản phẩm"
+            <section class="panel stock">
+                <div class="head">
+                    <h2>Tồn kho</h2>
+                    <p class="hint">@stock.Sum(r => r.Quantity).ToString("N0") đơn vị, @stock.Count(r => r.Quantity == 0) dòng hết hàng</p>
+                </div>
+                <input type="search" placeholder="Tìm theo tên hoặc mã SKU" aria-label="Tìm sản phẩm"
                        @bind="search" @bind:event="oninput" />
                 <table>
                     <thead><tr><th>Sản phẩm</th><th>Kho</th><th class="num">Tồn</th></tr></thead>
                     <tbody>
                         @foreach (var row in Shown)
                         {
-                            <tr>
-                                <td>@row.Name</td>
+                            <tr class="@(row.Quantity == 0 ? "empty" : "")">
+                                <td>@row.Name <span class="sku">@Sku(row.ProductId)</span></td>
                                 <td>@row.Depot</td>
-                                <td class="num @(row.Quantity == 0 ? "empty" : "")">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0"))</td>
+                                <td class="num">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0"))</td>
                             </tr>
                         }
                     </tbody>
                 </table>
                 @if (!Shown.Any())
                 {
-                    <p>@(stock.Count == 0 ? "Chưa có hàng. Tạo phiếu nhập đầu tiên ở khung bên." : "Không tìm thấy sản phẩm.")</p>
+                    <p>@(stock.Count == 0 ? "Chưa có hàng. Hãy lập phiếu nhập đầu tiên." : "Không tìm thấy sản phẩm.")</p>
                 }
             </section>
         </div>
@@ -120,7 +135,7 @@
 
 @code {
     record Item(int Id, string Name, string? Sku = null);
-    record StockRow(string Name, string Depot, int Quantity);
+    record StockRow(int ProductId, string Name, int DepotId, string Depot, int Quantity);
 
     HttpClient? http;
     string userName = "", password = "", message = "";
@@ -128,13 +143,18 @@
     decimal unitCost;
     string newDepot = "", newSupplier = "", newSku = "", newProduct = "";
     string editKey = "", editName = "", editSku = "";
-    bool busy;
+    bool busy, failed, issuing;
     bool EditingProduct => editKey.StartsWith("products/");
     string search = "";
 
     IEnumerable<StockRow> Shown => stock
-        .Where(r => r.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase))
+        .Where(r => r.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
+                 || Sku(r.ProductId).Contains(search, StringComparison.OrdinalIgnoreCase))
         .OrderBy(r => r.Name).ThenBy(r => r.Depot);
+
+    string Sku(int id) => products.FirstOrDefault(p => p.Id == id)?.Sku ?? "";
+
+    int OnHand => stock.FirstOrDefault(r => r.ProductId == productId && r.DepotId == depotId)?.Quantity ?? 0;
 
     void Logout() { http = null; password = message = editKey = ""; }
     List<Item> depots = [], products = [], suppliers = [];
@@ -142,6 +162,8 @@
 
     async Task Login()
     {
+        busy = true;
+        message = "";
         try
         {
             var client = Factory.CreateClient("api");
@@ -156,6 +178,7 @@
             await Load();
         }
         catch (HttpRequestException) { message = "Không kết nối được API."; }
+        finally { busy = false; }
     }
 
     async Task Load()
@@ -166,11 +189,34 @@
         stock = await http!.GetFromJsonAsync<List<StockRow>>("stock") ?? [];
     }
 
-    Task Receive() => Send("receipts",
-        new { supplierId, depotId, lines = new[] { new { productId, quantity, unitCost } } });
+    async Task SaveSlip()
+    {
+        if (depotId == 0 || productId == 0 || (!issuing && supplierId == 0))
+        {
+            Fail(issuing ? "Chọn kho và sản phẩm trước." : "Chọn kho, sản phẩm và nhà cung cấp trước.");
+            return;
+        }
+        if (quantity <= 0) { Fail("Số lượng phải lớn hơn 0."); return; }
 
-    Task Issue() => Send("issues",
-        new { depotId, lines = new[] { new { productId, quantity } } });
+        if (issuing)
+            await Send("issues", new { depotId, lines = new[] { new { productId, quantity } } });
+        else
+            await Send("receipts", new { supplierId, depotId, lines = new[] { new { productId, quantity, unitCost } } });
+    }
+
+    void Fail(string text) { message = text; failed = true; }
+
+    // API trả lỗi bằng tiếng Anh, đổi sang câu người dùng hiểu được
+    static string Explain(string error) => error switch
+    {
+        _ when error.Contains("Not enough stock") => "Không đủ hàng trong kho để xuất.",
+        _ when error.Contains("Stock changed") => "Tồn kho vừa thay đổi, hãy thử lại.",
+        _ when error.Contains("duplicate value") => "Không lưu được. Có thể mã SKU hoặc tên đã tồn tại.",
+        _ when error.Contains("Supplier not found") => "Nhà cung cấp không tồn tại hoặc đã ngừng hợp tác.",
+        _ when error.Contains("required") => "Vui lòng nhập đủ thông tin.",
+        _ when error.Contains("positive quantity") => "Số lượng phải lớn hơn 0 và đơn giá không được âm.",
+        _ => "Không lưu được, vui lòng thử lại."
+    };
 
     async Task AddDepot()
     {
@@ -202,6 +248,8 @@
     async Task<bool> Send(string url, object body, HttpMethod? method = null)
     {
         busy = true;
+        message = "";
+        failed = true;
         try
         {
             using var request = new HttpRequestMessage(method ?? HttpMethod.Post, url) { Content = JsonContent.Create(body) };
@@ -217,8 +265,8 @@
                 message = "Chỉ quản lý mới được thêm hoặc sửa danh mục.";
                 return false;
             }
-            message = response.IsSuccessStatusCode ? "Đã lưu."
-                : "Lỗi: " + await response.Content.ReadAsStringAsync();
+            failed = !response.IsSuccessStatusCode;
+            message = failed ? Explain(await response.Content.ReadAsStringAsync()) : "Đã lưu.";
             await Load();
             return response.IsSuccessStatusCode;
         }
