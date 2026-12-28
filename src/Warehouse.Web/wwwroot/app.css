@@ -1,0 +1,26 @@
+:root{--ink:#17222e;--muted:#56636f;--floor:#e9ebec;--panel:#fff;--line:#c9ced3;--safety:#f2b705;--blue:#1d5fa8;--red:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--floor);color:var(--ink);font:15px/1.5 "Be Vietnam Pro",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:var(--ink);color:#fff;border-bottom:6px solid var(--safety)}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 12px}
+main{max-width:1100px;margin:0 auto;padding:24px}
+.work{display:grid;grid-template-columns:340px minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:18px;margin-bottom:16px}
+.login{max-width:360px;margin:48px auto}
+label{display:block;margin-bottom:10px;color:var(--muted);font-size:13px}
+input,select{display:block;width:100%;margin-top:4px;padding:9px 10px;font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:4px}
+.add{display:flex;gap:8px;margin-top:10px;align-items:center}.add input{margin:0;min-width:0}
+button{padding:9px 14px;font:inherit;font-weight:600;border:1px solid var(--blue);border-radius:4px;background:var(--blue);color:#fff;cursor:pointer;white-space:nowrap}
+button.alt{background:#fff;color:var(--blue)}
+header button{background:transparent;border-color:#fff}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid var(--safety);outline-offset:1px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+summary{cursor:pointer;font-weight:600}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.empty{color:var(--red);font-weight:600}
+.msg{background:var(--panel);border-left:6px solid var(--safety);padding:10px 14px}
+@media(max-width:760px){.work{grid-template-columns:1fr}main{padding:14px}.add{flex-wrap:wrap}}

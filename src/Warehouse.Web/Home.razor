@@ -1,0 +1,228 @@
+@page "/"
+@inject IHttpClientFactory Factory
+
+<header>
+    <h1>Quản lý kho</h1>
+    @if (http is not null) { <button @onclick="Logout">Đăng xuất</button> }
+</header>
+
+<main>
+    @if (message != "") { <p class="msg" role="status">@message</p> }
+
+    @if (http is null)
+    {
+        <form class="panel login" @onsubmit="Login">
+            <h2>Đăng nhập</h2>
+            <label>Tên đăng nhập <input autocomplete="username" @bind="userName" /></label>
+            <label>Mật khẩu <input type="password" autocomplete="current-password" @bind="password" /></label>
+            <button type="submit">Đăng nhập</button>
+        </form>
+    }
+    else
+    {
+        <div class="work">
+            <div>
+                <section class="panel">
+                    <h2>Phiếu nhập, xuất</h2>
+                    <label>Kho
+                        <select @bind="depotId">
+                            <option value="0">Chọn kho</option>
+                            @foreach (var d in depots) { <option value="@d.Id">@d.Name</option> }
+                        </select>
+                    </label>
+                    <label>Sản phẩm
+                        <select @bind="productId">
+                            <option value="0">Chọn sản phẩm</option>
+                            @foreach (var p in products) { <option value="@p.Id">@p.Name</option> }
+                        </select>
+                    </label>
+                    <label>Số lượng <input type="number" min="1" @bind="quantity" /></label>
+                    <label>Nhà cung cấp (khi nhập)
+                        <select @bind="supplierId">
+                            <option value="0">Chọn nhà cung cấp</option>
+                            @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
+                        </select>
+                    </label>
+                    <label>Đơn giá nhập (khi nhập) <input type="number" min="0" @bind="unitCost" /></label>
+                    <div class="actions">
+                        <button @onclick="Receive" disabled="@busy">Nhập kho</button>
+                        <button class="alt" @onclick="Issue" disabled="@busy">Xuất kho</button>
+                    </div>
+                </section>
+
+                <details class="panel">
+                    <summary>Thêm danh mục (chỉ quản lý)</summary>
+                    <div class="add">
+                        <input placeholder="Tên kho" aria-label="Tên kho" @bind="newDepot" />
+                        <button class="alt" @onclick="AddDepot" disabled="@busy">Thêm kho</button>
+                    </div>
+                    <div class="add">
+                        <input placeholder="Tên nhà cung cấp" aria-label="Tên nhà cung cấp" @bind="newSupplier" />
+                        <button class="alt" @onclick="AddSupplier" disabled="@busy">Thêm NCC</button>
+                    </div>
+                    <div class="add">
+                        <input placeholder="Mã SKU" aria-label="Mã SKU" @bind="newSku" />
+                        <input placeholder="Tên sản phẩm" aria-label="Tên sản phẩm" @bind="newProduct" />
+                        <button class="alt" @onclick="AddProduct" disabled="@busy">Thêm</button>
+                    </div>
+                </details>
+
+                <details class="panel">
+                    <summary>Sửa danh mục (chỉ quản lý)</summary>
+                    <label>Mục cần sửa
+                        <select @bind="editKey" @bind:after="PickEdit">
+                            <option value="">Chọn mục</option>
+                            <optgroup label="Kho">
+                                @foreach (var d in depots) { <option value="@($"depots/{d.Id}")">@d.Name</option> }
+                            </optgroup>
+                            <optgroup label="Nhà cung cấp">
+                                @foreach (var s in suppliers) { <option value="@($"suppliers/{s.Id}")">@s.Name</option> }
+                            </optgroup>
+                            <optgroup label="Sản phẩm">
+                                @foreach (var p in products) { <option value="@($"products/{p.Id}")">@p.Name (@p.Sku)</option> }
+                            </optgroup>
+                        </select>
+                    </label>
+                    @if (editKey != "")
+                    {
+                        @if (EditingProduct) { <label>Mã SKU <input @bind="editSku" /></label> }
+                        <label>Tên mới <input @bind="editName" /></label>
+                        <button class="alt" @onclick="SaveEdit" disabled="@busy">Lưu thay đổi</button>
+                    }
+                </details>
+            </div>
+
+            <section class="panel">
+                <h2>Tồn kho</h2>
+                <input type="search" placeholder="Tìm theo tên sản phẩm" aria-label="Tìm sản phẩm"
+                       @bind="search" @bind:event="oninput" />
+                <table>
+                    <thead><tr><th>Sản phẩm</th><th>Kho</th><th class="num">Tồn</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in Shown)
+                        {
+                            <tr>
+                                <td>@row.Name</td>
+                                <td>@row.Depot</td>
+                                <td class="num @(row.Quantity == 0 ? "empty" : "")">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (!Shown.Any())
+                {
+                    <p>@(stock.Count == 0 ? "Chưa có hàng. Tạo phiếu nhập đầu tiên ở khung bên." : "Không tìm thấy sản phẩm.")</p>
+                }
+            </section>
+        </div>
+    }
+</main>
+
+@code {
+    record Item(int Id, string Name, string? Sku = null);
+    record StockRow(string Name, string Depot, int Quantity);
+
+    HttpClient? http;
+    string userName = "", password = "", message = "";
+    int depotId, productId, supplierId, quantity = 1;
+    decimal unitCost;
+    string newDepot = "", newSupplier = "", newSku = "", newProduct = "";
+    string editKey = "", editName = "", editSku = "";
+    bool busy;
+    bool EditingProduct => editKey.StartsWith("products/");
+    string search = "";
+
+    IEnumerable<StockRow> Shown => stock
+        .Where(r => r.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase))
+        .OrderBy(r => r.Name).ThenBy(r => r.Depot);
+
+    void Logout() { http = null; password = message = editKey = ""; }
+    List<Item> depots = [], products = [], suppliers = [];
+    List<StockRow> stock = [];
+
+    async Task Login()
+    {
+        try
+        {
+            var client = Factory.CreateClient("api");
+            var response = await client.PostAsJsonAsync("auth/login", new { userName, password });
+            if (!response.IsSuccessStatusCode) { message = "Sai tên đăng nhập hoặc mật khẩu."; return; }
+
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", json.GetProperty("accessToken").GetString());
+            http = client;
+            password = message = "";
+            await Load();
+        }
+        catch (HttpRequestException) { message = "Không kết nối được API."; }
+    }
+
+    async Task Load()
+    {
+        depots = await http!.GetFromJsonAsync<List<Item>>("depots") ?? [];
+        products = await http!.GetFromJsonAsync<List<Item>>("products") ?? [];
+        suppliers = await http!.GetFromJsonAsync<List<Item>>("suppliers") ?? [];
+        stock = await http!.GetFromJsonAsync<List<StockRow>>("stock") ?? [];
+    }
+
+    Task Receive() => Send("receipts",
+        new { supplierId, depotId, lines = new[] { new { productId, quantity, unitCost } } });
+
+    Task Issue() => Send("issues",
+        new { depotId, lines = new[] { new { productId, quantity } } });
+
+    async Task AddDepot()
+    {
+        if (await Send("depots", new { name = newDepot })) newDepot = "";
+    }
+
+    async Task AddSupplier()
+    {
+        if (await Send("suppliers", new { name = newSupplier })) newSupplier = "";
+    }
+
+    async Task AddProduct()
+    {
+        if (await Send("products", new { sku = newSku, name = newProduct })) newSku = newProduct = "";
+    }
+
+    void PickEdit()
+    {
+        var list = EditingProduct ? products : editKey.StartsWith("depots/") ? depots : suppliers;
+        var item = list.FirstOrDefault(x => editKey.EndsWith($"/{x.Id}"));
+        editName = item?.Name ?? "";
+        editSku = item?.Sku ?? "";
+    }
+
+    Task SaveEdit() => Send(editKey,
+        EditingProduct ? new { sku = editSku, name = editName } : (object)new { name = editName },
+        HttpMethod.Put);
+
+    async Task<bool> Send(string url, object body, HttpMethod? method = null)
+    {
+        busy = true;
+        try
+        {
+            using var request = new HttpRequestMessage(method ?? HttpMethod.Post, url) { Content = JsonContent.Create(body) };
+            var response = await http!.SendAsync(request);
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                http = null;
+                message = "Phiên đã hết hạn, hãy đăng nhập lại.";
+                return false;
+            }
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                message = "Chỉ quản lý mới được thêm hoặc sửa danh mục.";
+                return false;
+            }
+            message = response.IsSuccessStatusCode ? "Đã lưu."
+                : "Lỗi: " + await response.Content.ReadAsStringAsync();
+            await Load();
+            return response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException) { message = "Không kết nối được API."; return false; }
+        finally { busy = false; }
+    }
+}
