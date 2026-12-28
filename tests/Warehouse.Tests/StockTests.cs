@@ -63,6 +63,20 @@ public class StockTests : IAsyncLifetime
         Assert.Equal(2, await Stock());
     }
 
+    [Fact]
+    public async Task Product_can_be_edited_but_sku_stays_unique()
+    {
+        var (_, product) = await SeedStock(1);
+        await Create("/products", new { sku = "MS-1", name = "Mouse" });
+
+        Task<HttpResponseMessage> Edit(int id, string sku) =>
+            _client.PutAsJsonAsync($"/products/{id}", new { sku, name = "Edited" });
+
+        Assert.Equal(HttpStatusCode.OK, (await Edit(product, "KB-2")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Edit(product, "MS-1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Edit(999999, "NEW-1")).StatusCode);
+    }
+
     private Task<HttpResponseMessage> Post(string url, object body) => _client.PostAsJsonAsync(url, body);
 
     private Task<HttpResponseMessage> Issue(int depot, int product, int quantity) =>

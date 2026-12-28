@@ -40,6 +40,24 @@ public static class Endpoints
                 : Save(db, new Depot { Name = r.Name.Trim() }))
             .RequireAuthorization(p => p.RequireRole(Roles.Manager));
 
+        api.MapPut("/products/{id:int}", (int id, ProductRequest r, AppDbContext db) =>
+            string.IsNullOrWhiteSpace(r.Sku) || string.IsNullOrWhiteSpace(r.Name)
+                ? Task.FromResult(Results.BadRequest("Sku and name are required"))
+                : Update<Product>(db, id, x => { x.Sku = r.Sku.Trim(); x.Name = r.Name.Trim(); }))
+            .RequireAuthorization(p => p.RequireRole(Roles.Manager));
+
+        api.MapPut("/suppliers/{id:int}", (int id, NameRequest r, AppDbContext db) =>
+            string.IsNullOrWhiteSpace(r.Name)
+                ? Task.FromResult(Results.BadRequest("Name is required"))
+                : Update<Supplier>(db, id, x => x.Name = r.Name.Trim()))
+            .RequireAuthorization(p => p.RequireRole(Roles.Manager));
+
+        api.MapPut("/depots/{id:int}", (int id, NameRequest r, AppDbContext db) =>
+            string.IsNullOrWhiteSpace(r.Name)
+                ? Task.FromResult(Results.BadRequest("Name is required"))
+                : Update<Depot>(db, id, x => x.Name = r.Name.Trim()))
+            .RequireAuthorization(p => p.RequireRole(Roles.Manager));
+
         api.MapPost("/receipts", CreateReceipt);
         api.MapPost("/issues", CreateIssue);
     }
@@ -47,6 +65,17 @@ public static class Endpoints
     static async Task<IResult> Save<T>(AppDbContext db, T entity) where T : class
     {
         db.Add(entity);
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException) { return Results.Conflict("Could not save (duplicate value?)"); }
+        return Results.Ok(entity);
+    }
+
+    static async Task<IResult> Update<T>(AppDbContext db, int id, Action<T> apply) where T : class
+    {
+        var entity = await db.FindAsync<T>(id);
+        if (entity is null) return Results.NotFound();
+
+        apply(entity);
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException) { return Results.Conflict("Could not save (duplicate value?)"); }
         return Results.Ok(entity);
