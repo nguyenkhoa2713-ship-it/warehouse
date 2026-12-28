@@ -38,6 +38,32 @@ namespace Warehouse.Api.Migrations
                     b.ToTable("Depots");
                 });
 
+            modelBuilder.Entity("IssueLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("StockIssueId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("StockIssueId");
+
+                    b.ToTable("IssueLine");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -309,7 +335,35 @@ namespace Warehouse.Api.Migrations
 
                     b.HasIndex("DepotId");
 
-                    b.ToTable("Balances");
+                    b.ToTable("Balances", t =>
+                        {
+                            t.HasCheckConstraint("CK_Balance_Quantity", "\"Quantity\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("StockIssue", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("DepotId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepotId");
+
+                    b.ToTable("Issues");
                 });
 
             modelBuilder.Entity("StockMovement", b =>
@@ -329,6 +383,9 @@ namespace Warehouse.Api.Migrations
                     b.Property<int>("DepotId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("IssueId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("integer");
 
@@ -336,6 +393,8 @@ namespace Warehouse.Api.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IssueId");
 
                     b.HasIndex("ReceiptId");
 
@@ -390,6 +449,21 @@ namespace Warehouse.Api.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Suppliers");
+                });
+
+            modelBuilder.Entity("IssueLine", b =>
+                {
+                    b.HasOne("Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StockIssue", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("StockIssueId");
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -477,11 +551,28 @@ namespace Warehouse.Api.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("StockIssue", b =>
+                {
+                    b.HasOne("Depot", "Depot")
+                        .WithMany()
+                        .HasForeignKey("DepotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Depot");
+                });
+
             modelBuilder.Entity("StockMovement", b =>
                 {
+                    b.HasOne("StockIssue", "Issue")
+                        .WithMany()
+                        .HasForeignKey("IssueId");
+
                     b.HasOne("StockReceipt", "Receipt")
                         .WithMany()
                         .HasForeignKey("ReceiptId");
+
+                    b.Navigation("Issue");
 
                     b.Navigation("Receipt");
                 });
@@ -503,6 +594,11 @@ namespace Warehouse.Api.Migrations
                     b.Navigation("Depot");
 
                     b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("StockIssue", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("StockReceipt", b =>

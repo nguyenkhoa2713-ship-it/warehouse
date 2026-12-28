@@ -6,6 +6,9 @@ public record NameRequest(string Name);
 public record LineRequest(int ProductId, int Quantity, decimal UnitCost);
 public record ReceiptRequest(int SupplierId, int DepotId, List<LineRequest> Lines);
 
+public record IssueLineRequest(int ProductId, int Quantity);
+public record IssueRequest(int DepotId, List<IssueLineRequest> Lines);
+
 public static class Endpoints
 {
     public static void MapInventory(this WebApplication app)
@@ -38,6 +41,7 @@ public static class Endpoints
             .RequireAuthorization(p => p.RequireRole(Roles.Manager));
 
         api.MapPost("/receipts", CreateReceipt);
+        api.MapPost("/issues", CreateIssue);
     }
 
     static async Task<IResult> Save<T>(AppDbContext db, T entity) where T : class
@@ -46,6 +50,39 @@ public static class Endpoints
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException) { return Results.Conflict("Could not save (duplicate value?)"); }
         return Results.Ok(entity);
+    }
+
+    static async Task<IResult> CreateIssue(IssueRequest r, AppDbContext db, ClaimsPrincipal user)
+    {
+        if (r.Lines is not { Count: > 0 } || r.Lines.Any(l => l.Quantity <= 0))
+            return Results.BadRequest("Lines need a positive quantity");
+        if (r.Lines.Select(l => l.ProductId).Distinct().Count() != r.Lines.Count)
+            return Results.BadRequest("Duplicate product");
+
+        var now = DateTime.UtcNow;
+        var issue = new StockIssue { DepotId = r.DepotId, CreatedAt = now, CreatedBy = user.Identity!.Name! };
+        db.Issues.Add(issue);
+
+        foreach (var line in r.Lines)
+        {
+            var balance = await db.Balances.FindAsync(line.ProductId, r.DepotId);
+            if (balance is null || balance.Quantity < line.Quantity)
+                return Results.BadRequest($"Not enough stock for product {line.ProductId}");
+
+            balance.Quantity -= line.Quantity;
+            issue.Lines.Add(new IssueLine { ProductId = line.ProductId, Quantity = line.Quantity });
+            db.Movements.Add(new StockMovement
+            {
+                ProductId = line.ProductId, DepotId = r.DepotId,
+                Change = -line.Quantity, Issue = issue, CreatedAt = now
+            });
+        }
+
+        // The row version rejects a second request that read the same old balance
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException) { return Results.Conflict("Stock changed meanwhile, please retry"); }
+
+        return Results.Ok(new { issue.Id });
     }
 
     static async Task<IResult> CreateReceipt(ReceiptRequest r, AppDbContext db, ClaimsPrincipal user)

@@ -57,5 +57,24 @@ public class StockMovement
     public int DepotId { get; set; }
     public int Change { get; set; }
     public StockReceipt? Receipt { get; set; }
+    public StockIssue? Issue { get; set; }
     public DateTime CreatedAt { get; set; }
+}
+
+public class StockIssue
+{
+    public int Id { get; set; }
+    public int DepotId { get; set; }
+    public Depot? Depot { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public required string CreatedBy { get; set; }
+    public List<IssueLine> Lines { get; set; } = [];
+}
+
+public class IssueLine
+{
+    public int Id { get; set; }
+    public int ProductId { get; set; }
+    public Product? Product { get; set; }
+    public int Quantity { get; set; }
 }
