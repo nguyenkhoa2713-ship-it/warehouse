@@ -1,24 +1,28 @@
 # Warehouse Management
 
+REST API for inventory management, rebuilt from a WPF course project.
+
 ASP.NET Core 10 · EF Core · PostgreSQL · Docker
 
 ## Run
 
-Requires Docker and the .NET 10 SDK.
+Requires Docker.
 
 ```bash
-cp .env.example .env        # then change both passwords
-# first time only: create the database migration
-dotnet tool install --global dotnet-ef --version "10.*"
-dotnet ef migrations add Init --project src/Warehouse.Api
+cp .env.example .env   # set both passwords
 docker compose up --build
 ```
 
-Check: http://localhost:8080/health
+Swagger UI: http://localhost:8080/swagger (user: `admin`)
+
+`ADMIN_PASSWORD` needs uppercase, lowercase, digit and symbol.
 
 ## Features
 
 - [x] Login with lockout, Manager and Staff roles
-- [x] Manager-only account creation
-- [ ] Products, suppliers, stock receipts and issues
-- [ ] Blazor UI, tests, CI
+- [x] Products, suppliers, depots
+- [x] Stock receipts with per-depot balances and a movement ledger
+- [x] Optimistic concurrency on stock balances
+- [ ] Stock issues
+- [ ] Tests, CI
+- [ ] Blazor UI
