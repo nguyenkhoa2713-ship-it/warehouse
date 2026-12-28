@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,10 +10,25 @@ builder.Services.AddIdentityApiEndpoints<IdentityUser>()
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AppDbContext>();
 builder.Services.AddAuthorization();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(o =>
+{
+    o.AddSecurityDefinition("bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer"
+    });
+    o.AddSecurityRequirement(doc => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("bearer", doc)] = []
+    });
+});
 
 var app = builder.Build();
 await SeedAsync(app);
 
+app.UseSwagger();
+app.UseSwaggerUI();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -40,6 +56,8 @@ app.MapPost("/users", async (CreateUserRequest req, UserManager<IdentityUser> us
     await users.AddToRoleAsync(user, req.Role);
     return Results.Created($"/users/{user.Id}", new { user.Id, user.UserName, req.Role });
 }).RequireAuthorization(p => p.RequireRole(Roles.Manager));
+
+app.MapInventory();
 
 app.Run();
 
