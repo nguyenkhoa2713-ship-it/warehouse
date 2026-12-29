@@ -48,7 +48,7 @@
                     </label>
                     @if (depotId != 0 && productId != 0)
                     {
-                        <p class="hint">Đang có trong kho này: <strong>@OnHand.ToString("N0")</strong></p>
+                        <p class="hint">Đang có trong kho này: <strong>@OnHand.ToString("N0", VnNumber)</strong></p>
                     }
                     <label>Số lượng <input type="number" min="1" @bind="quantity" /></label>
                     @if (!issuing)
@@ -69,8 +69,8 @@
                                 @foreach (var l in lines)
                                 {
                                     <tr>
-                                        <td>@ProductName(l.ProductId) @if (!issuing) { <span class="sku">Đơn giá @l.UnitCost.ToString("N0") đ</span> }</td>
-                                        <td class="num">@l.Quantity.ToString("N0")</td>
+                                        <td>@ProductName(l.ProductId) @if (!issuing) { <span class="sku">Đơn giá @l.UnitCost.ToString("N0", VnNumber) đ</span> }</td>
+                                        <td class="num">@l.Quantity.ToString("N0", VnNumber)</td>
                                         <td class="num"><button type="button" class="alt" @onclick="() => RemoveLine(l)" disabled="@busy">Xoá</button></td>
                                     </tr>
                                 }
@@ -141,7 +141,7 @@
             <section class="panel stock">
                 <div class="head">
                     <h2>Tồn kho</h2>
-                    <p class="hint">@stock.Sum(r => r.Quantity).ToString("N0") đơn vị, @stock.Count(r => r.Quantity == 0) dòng hết hàng, @stock.Count(IsLow) dòng sắp hết</p>
+                    <p class="hint">@stock.Sum(r => r.Quantity).ToString("N0", VnNumber) đơn vị, @stock.Count(r => r.Quantity == 0) dòng hết hàng, @stock.Count(IsLow) dòng sắp hết</p>
                 </div>
                 <input type="search" placeholder="Tìm theo tên hoặc mã SKU" aria-label="Tìm sản phẩm"
                        @bind="search" @bind:event="oninput" />
@@ -153,7 +153,7 @@
                             <tr class="@(row.Quantity == 0 ? "empty" : IsLow(row) ? "low" : "")">
                                 <td>@row.Name <span class="sku">@Sku(row.ProductId)</span></td>
                                 <td>@row.Depot</td>
-                                <td class="num">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0"))@if (IsLow(row)) { <span class="sku">Sắp hết</span> }</td>
+                                <td class="num">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0", VnNumber))@if (IsLow(row)) { <span class="sku">Sắp hết</span> }</td>
                             </tr>
                         }
                     </tbody>
@@ -180,7 +180,7 @@
                                         <td>@m.CreatedAt.AddHours(7).ToString("dd/MM/yyyy HH:mm")</td>
                                         <td>@m.Product <span class="sku">@(m.Change > 0 ? $"Nhập từ {m.Supplier}" : "Xuất kho")</span></td>
                                         <td>@m.Depot</td>
-                                        <td class="num">@m.Change.ToString("+#,0;-#,0")</td>
+                                        <td class="num">@m.Change.ToString("+#,0;-#,0", VnNumber)</td>
                                         <td>@m.By</td>
                                     </tr>
                                 }
@@ -196,6 +196,8 @@
 
 @code {
     record Item(int Id, string Name, string? Sku = null, int MinStock = 0);
+    // 1.000 instead of 1,000, without relying on the culture data inside the container
+    static readonly System.Globalization.NumberFormatInfo VnNumber = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
     record Line(int ProductId, int Quantity, decimal UnitCost);
     record Movement(DateTime CreatedAt, string Product, string Depot, int Change, string By, string? Supplier);
     record StockRow(int ProductId, string Name, int DepotId, string Depot, int Quantity);
