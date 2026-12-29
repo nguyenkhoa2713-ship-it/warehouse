@@ -1,5 +1,7 @@
 @page "/"
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
 @inject IHttpClientFactory Factory
+@inject ProtectedSessionStorage Session
 
 <header>
     <h1>Quản lý kho</h1>
@@ -29,8 +31,8 @@
                 <section class="panel">
                     <h2>Lập phiếu</h2>
                     <div class="tabs" role="group" aria-label="Loại phiếu">
-                        <button type="button" aria-pressed="@(issuing ? "false" : "true")" @onclick="() => issuing = false">Nhập kho</button>
-                        <button type="button" aria-pressed="@(issuing ? "true" : "false")" @onclick="() => issuing = true">Xuất kho</button>
+                        <button type="button" aria-pressed="@(issuing ? "false" : "true")" @onclick="() => SwitchSlip(false)">Nhập kho</button>
+                        <button type="button" aria-pressed="@(issuing ? "true" : "false")" @onclick="() => SwitchSlip(true)">Xuất kho</button>
                     </div>
                     <label>Kho
                         <select @bind="depotId">
@@ -59,7 +61,33 @@
                         </label>
                         <label>Đơn giá nhập (đồng) <input type="number" min="0" @bind="unitCost" /></label>
                     }
-                    <button class="wide" @onclick="SaveSlip" disabled="@busy">@(issuing ? "Lưu phiếu xuất" : "Lưu phiếu nhập")</button>
+                    <button type="button" class="alt wide" @onclick="() => AddLine()" disabled="@busy">Thêm dòng vào phiếu</button>
+                    @if (lines.Count > 0)
+                    {
+                        <table aria-label="Các dòng trong phiếu">
+                            <tbody>
+                                @foreach (var l in lines)
+                                {
+                                    <tr>
+                                        <td>@ProductName(l.ProductId) @if (!issuing) { <span class="sku">Đơn giá @l.UnitCost.ToString("N0") đ</span> }</td>
+                                        <td class="num">@l.Quantity.ToString("N0")</td>
+                                        <td class="num"><button type="button" class="alt" @onclick="() => RemoveLine(l)" disabled="@busy">Xoá</button></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    @if (confirmZero)
+                    {
+                        <div class="msg error" role="alert">
+                            Phiếu có dòng đơn giá 0 đồng. Bạn vẫn muốn lưu?
+                            <div class="add">
+                                <button type="button" @onclick="() => SaveSlip(true)" disabled="@busy">Vẫn lưu</button>
+                                <button type="button" class="alt" @onclick="() => confirmZero = false">Quay lại</button>
+                            </div>
+                        </div>
+                    }
+                    <button type="button" class="wide" @onclick="() => SaveSlip(false)" disabled="@busy">@(issuing ? "Lưu phiếu xuất" : "Lưu phiếu nhập")</button>
                 </section>
 
                 <details class="panel">
@@ -75,6 +103,7 @@
                     <div class="add">
                         <input placeholder="Mã SKU" aria-label="Mã SKU" @bind="newSku" />
                         <input placeholder="Tên sản phẩm" aria-label="Tên sản phẩm" @bind="newProduct" />
+                        <label>Tồn tối thiểu <input type="number" min="0" @bind="newMin" /></label>
                         <button class="alt" @onclick="AddProduct" disabled="@busy">Thêm</button>
                     </div>
                 </details>
@@ -97,17 +126,22 @@
                     </label>
                     @if (editKey != "")
                     {
-                        @if (EditingProduct) { <label>Mã SKU <input @bind="editSku" /></label> }
+                        @if (EditingProduct)
+                        {
+                            <label>Mã SKU <input @bind="editSku" /></label>
+                            <label>Tồn tối thiểu <input type="number" min="0" @bind="editMin" /></label>
+                        }
                         <label>Tên mới <input @bind="editName" /></label>
                         <button class="alt" @onclick="SaveEdit" disabled="@busy">Lưu thay đổi</button>
                     }
                 </details>
             </div>
 
+            <div>
             <section class="panel stock">
                 <div class="head">
                     <h2>Tồn kho</h2>
-                    <p class="hint">@stock.Sum(r => r.Quantity).ToString("N0") đơn vị, @stock.Count(r => r.Quantity == 0) dòng hết hàng</p>
+                    <p class="hint">@stock.Sum(r => r.Quantity).ToString("N0") đơn vị, @stock.Count(r => r.Quantity == 0) dòng hết hàng, @stock.Count(IsLow) dòng sắp hết</p>
                 </div>
                 <input type="search" placeholder="Tìm theo tên hoặc mã SKU" aria-label="Tìm sản phẩm"
                        @bind="search" @bind:event="oninput" />
@@ -116,10 +150,10 @@
                     <tbody>
                         @foreach (var row in Shown)
                         {
-                            <tr class="@(row.Quantity == 0 ? "empty" : "")">
+                            <tr class="@(row.Quantity == 0 ? "empty" : IsLow(row) ? "low" : "")">
                                 <td>@row.Name <span class="sku">@Sku(row.ProductId)</span></td>
                                 <td>@row.Depot</td>
-                                <td class="num">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0"))</td>
+                                <td class="num">@(row.Quantity == 0 ? "Hết hàng" : row.Quantity.ToString("N0"))@if (IsLow(row)) { <span class="sku">Sắp hết</span> }</td>
                             </tr>
                         }
                     </tbody>
@@ -129,12 +163,41 @@
                     <p>@(stock.Count == 0 ? "Chưa có hàng. Hãy lập phiếu nhập đầu tiên." : "Không tìm thấy sản phẩm.")</p>
                 }
             </section>
+
+            <section class="panel stock">
+                <h2>Lịch sử nhập, xuất</h2>
+                <p class="hint">100 dòng mới nhất, giờ Việt Nam.</p>
+                @if (history.Count == 0) { <p>Chưa có giao dịch.</p> }
+                else
+                {
+                    <div class="scroll">
+                        <table>
+                            <thead><tr><th>Thời gian</th><th>Sản phẩm</th><th>Kho</th><th class="num">Số lượng</th><th>Người lập</th></tr></thead>
+                            <tbody>
+                                @foreach (var m in history)
+                                {
+                                    <tr>
+                                        <td>@m.CreatedAt.AddHours(7).ToString("dd/MM/yyyy HH:mm")</td>
+                                        <td>@m.Product <span class="sku">@(m.Change > 0 ? $"Nhập từ {m.Supplier}" : "Xuất kho")</span></td>
+                                        <td>@m.Depot</td>
+                                        <td class="num">@m.Change.ToString("+#,0;-#,0")</td>
+                                        <td>@m.By</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+            </div>
         </div>
     }
 </main>
 
 @code {
-    record Item(int Id, string Name, string? Sku = null);
+    record Item(int Id, string Name, string? Sku = null, int MinStock = 0);
+    record Line(int ProductId, int Quantity, decimal UnitCost);
+    record Movement(DateTime CreatedAt, string Product, string Depot, int Change, string By, string? Supplier);
     record StockRow(int ProductId, string Name, int DepotId, string Depot, int Quantity);
 
     HttpClient? http;
@@ -143,7 +206,10 @@
     decimal unitCost;
     string newDepot = "", newSupplier = "", newSku = "", newProduct = "";
     string editKey = "", editName = "", editSku = "";
-    bool busy, failed, issuing;
+    bool busy, failed, issuing, confirmZero;
+    int newMin, editMin;
+    List<Line> lines = [];
+    List<Movement> history = [];
     bool EditingProduct => editKey.StartsWith("products/");
     string search = "";
 
@@ -156,7 +222,51 @@
 
     int OnHand => stock.FirstOrDefault(r => r.ProductId == productId && r.DepotId == depotId)?.Quantity ?? 0;
 
-    void Logout() { http = null; password = message = editKey = ""; }
+    bool IsLow(StockRow r) => r.Quantity > 0 && r.Quantity <= (products.FirstOrDefault(p => p.Id == r.ProductId)?.MinStock ?? 0);
+
+    string ProductName(int id) => products.FirstOrDefault(p => p.Id == id)?.Name ?? $"#{id}";
+
+    async Task Logout()
+    {
+        ResetSession();
+        await Session.DeleteAsync("token");
+    }
+
+    void ResetSession()
+    {
+        http = null;
+        password = message = editKey = "";
+        lines.Clear();
+        confirmZero = false;
+    }
+
+    HttpClient NewClient(string token)
+    {
+        var client = Factory.CreateClient("api");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    // Browser storage is only reachable after the first render
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await Session.GetAsync<string>("token");
+            if (!saved.Success || saved.Value is null) return;
+            http = NewClient(saved.Value);
+            await Load();
+        }
+        catch (System.Security.Cryptography.CryptographicException) { await Session.DeleteAsync("token"); }
+        catch (HttpRequestException ex)
+        {
+            http = null;
+            if (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized) await Session.DeleteAsync("token");
+        }
+        StateHasChanged();
+    }
+
     List<Item> depots = [], products = [], suppliers = [];
     List<StockRow> stock = [];
 
@@ -171,9 +281,9 @@
             if (!response.IsSuccessStatusCode) { message = "Sai tên đăng nhập hoặc mật khẩu."; return; }
 
             var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-            client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", json.GetProperty("accessToken").GetString());
-            http = client;
+            var token = json.GetProperty("accessToken").GetString()!;
+            http = NewClient(token);
+            await Session.SetAsync("token", token);
             password = message = "";
             await Load();
         }
@@ -187,29 +297,61 @@
         products = await http!.GetFromJsonAsync<List<Item>>("products") ?? [];
         suppliers = await http!.GetFromJsonAsync<List<Item>>("suppliers") ?? [];
         stock = await http!.GetFromJsonAsync<List<StockRow>>("stock") ?? [];
+        history = await http!.GetFromJsonAsync<List<Movement>>("movements") ?? [];
     }
 
-    async Task SaveSlip()
+    void SwitchSlip(bool issue)
     {
-        if (depotId == 0 || productId == 0 || (!issuing && supplierId == 0))
+        if (issuing == issue) return;
+        issuing = issue;
+        lines.Clear();
+        confirmZero = false;
+        message = "";
+    }
+
+    bool AddLine()
+    {
+        message = "";
+        confirmZero = false;
+        if (productId == 0) { Fail("Chọn sản phẩm trước."); return false; }
+        if (quantity <= 0 || unitCost < 0) { Fail("Số lượng phải lớn hơn 0 và đơn giá không được âm."); return false; }
+        if (lines.Any(l => l.ProductId == productId)) { Fail("Sản phẩm đã có trong phiếu. Xoá dòng cũ nếu muốn sửa."); return false; }
+        lines.Add(new Line(productId, quantity, issuing ? 0 : unitCost));
+        productId = 0; quantity = 1; unitCost = 0;
+        return true;
+    }
+
+    void RemoveLine(Line line)
+    {
+        lines.Remove(line);
+        confirmZero = false;
+    }
+
+    async Task SaveSlip(bool confirmed)
+    {
+        if (depotId == 0 || (!issuing && supplierId == 0))
         {
-            Fail(issuing ? "Chọn kho và sản phẩm trước." : "Chọn kho, sản phẩm và nhà cung cấp trước.");
+            Fail(issuing ? "Chọn kho trước." : "Chọn kho và nhà cung cấp trước.");
             return;
         }
-        if (quantity <= 0) { Fail("Số lượng phải lớn hơn 0."); return; }
+        // A product still selected in the form counts as one more line
+        if ((productId != 0 || lines.Count == 0) && !AddLine()) return;
+        if (!issuing && !confirmed && lines.Any(l => l.UnitCost == 0)) { confirmZero = true; message = ""; return; }
+        confirmZero = false;
 
-        if (issuing)
-            await Send("issues", new { depotId, lines = new[] { new { productId, quantity } } });
-        else
-            await Send("receipts", new { supplierId, depotId, lines = new[] { new { productId, quantity, unitCost } } });
+        var saved = issuing
+            ? await Send("issues", new { depotId, lines = lines.Select(l => new { l.ProductId, l.Quantity }) })
+            : await Send("receipts", new { supplierId, depotId, lines });
+        if (saved) lines.Clear();
     }
 
     void Fail(string text) { message = text; failed = true; }
 
     // API trả lỗi bằng tiếng Anh, đổi sang câu người dùng hiểu được
-    static string Explain(string error) => error switch
+    string Explain(string error) => error switch
     {
-        _ when error.Contains("Not enough stock") => "Không đủ hàng trong kho để xuất.",
+        _ when error.Contains("Not enough stock") => "Không đủ hàng trong kho để xuất: "
+            + ProductName(int.Parse(new string(error.Where(char.IsDigit).ToArray()))) + ".",
         _ when error.Contains("Stock changed") => "Tồn kho vừa thay đổi, hãy thử lại.",
         _ when error.Contains("duplicate value") => "Không lưu được. Có thể mã SKU hoặc tên đã tồn tại.",
         _ when error.Contains("Supplier not found") => "Nhà cung cấp không tồn tại hoặc đã ngừng hợp tác.",
@@ -230,7 +372,7 @@
 
     async Task AddProduct()
     {
-        if (await Send("products", new { sku = newSku, name = newProduct })) newSku = newProduct = "";
+        if (await Send("products", new { sku = newSku, name = newProduct, minStock = newMin })) { newSku = newProduct = ""; newMin = 0; }
     }
 
     void PickEdit()
@@ -239,10 +381,11 @@
         var item = list.FirstOrDefault(x => editKey.EndsWith($"/{x.Id}"));
         editName = item?.Name ?? "";
         editSku = item?.Sku ?? "";
+        editMin = item?.MinStock ?? 0;
     }
 
     Task SaveEdit() => Send(editKey,
-        EditingProduct ? new { sku = editSku, name = editName } : (object)new { name = editName },
+        EditingProduct ? new { sku = editSku, name = editName, minStock = editMin } : (object)new { name = editName },
         HttpMethod.Put);
 
     async Task<bool> Send(string url, object body, HttpMethod? method = null)
@@ -256,7 +399,8 @@
             var response = await http!.SendAsync(request);
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
             {
-                http = null;
+                ResetSession();
+                await Session.DeleteAsync("token");
                 message = "Phiên đã hết hạn, hãy đăng nhập lại.";
                 return false;
             }

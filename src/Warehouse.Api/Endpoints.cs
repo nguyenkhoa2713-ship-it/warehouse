@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 
-public record ProductRequest(string Sku, string Name);
+public record ProductRequest(string Sku, string Name, int MinStock = 0);
 public record NameRequest(string Name);
 public record LineRequest(int ProductId, int Quantity, decimal UnitCost);
 public record ReceiptRequest(int SupplierId, int DepotId, List<LineRequest> Lines);
@@ -22,10 +22,24 @@ public static class Endpoints
             .Select(x => new { x.ProductId, x.Product!.Name, x.DepotId, Depot = x.Depot!.Name, x.Quantity })
             .ToListAsync());
 
+        // 100 latest stock changes, newest first
+        api.MapGet("/movements", (AppDbContext db) => db.Movements
+            .OrderByDescending(m => m.Id).Take(100)
+            .Select(m => new
+            {
+                m.CreatedAt,
+                Product = db.Products.Where(p => p.Id == m.ProductId).Select(p => p.Name).First(),
+                Depot = db.Depots.Where(d => d.Id == m.DepotId).Select(d => d.Name).First(),
+                m.Change,
+                By = m.Receipt != null ? m.Receipt.CreatedBy : m.Issue!.CreatedBy,
+                Supplier = m.Receipt != null ? m.Receipt.Supplier!.Name : null
+            })
+            .ToListAsync());
+
         api.MapPost("/products", (ProductRequest r, AppDbContext db) =>
-            string.IsNullOrWhiteSpace(r.Sku) || string.IsNullOrWhiteSpace(r.Name)
-                ? Task.FromResult(Results.BadRequest("Sku and name are required"))
-                : Save(db, new Product { Sku = r.Sku.Trim(), Name = r.Name.Trim() }))
+            string.IsNullOrWhiteSpace(r.Sku) || string.IsNullOrWhiteSpace(r.Name) || r.MinStock < 0
+                ? Task.FromResult(Results.BadRequest("Sku and name are required, min stock cannot be negative"))
+                : Save(db, new Product { Sku = r.Sku.Trim(), Name = r.Name.Trim(), MinStock = r.MinStock }))
             .RequireAuthorization(p => p.RequireRole(Roles.Manager));
 
         api.MapPost("/suppliers", (NameRequest r, AppDbContext db) =>
@@ -41,9 +55,9 @@ public static class Endpoints
             .RequireAuthorization(p => p.RequireRole(Roles.Manager));
 
         api.MapPut("/products/{id:int}", (int id, ProductRequest r, AppDbContext db) =>
-            string.IsNullOrWhiteSpace(r.Sku) || string.IsNullOrWhiteSpace(r.Name)
-                ? Task.FromResult(Results.BadRequest("Sku and name are required"))
-                : Update<Product>(db, id, x => { x.Sku = r.Sku.Trim(); x.Name = r.Name.Trim(); }))
+            string.IsNullOrWhiteSpace(r.Sku) || string.IsNullOrWhiteSpace(r.Name) || r.MinStock < 0
+                ? Task.FromResult(Results.BadRequest("Sku and name are required, min stock cannot be negative"))
+                : Update<Product>(db, id, x => { x.Sku = r.Sku.Trim(); x.Name = r.Name.Trim(); x.MinStock = r.MinStock; }))
             .RequireAuthorization(p => p.RequireRole(Roles.Manager));
 
         api.MapPut("/suppliers/{id:int}", (int id, NameRequest r, AppDbContext db) =>

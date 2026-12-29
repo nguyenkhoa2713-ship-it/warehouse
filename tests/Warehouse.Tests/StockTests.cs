@@ -77,6 +77,36 @@ public class StockTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await Edit(999999, "NEW-1")).StatusCode);
     }
 
+    [Fact]
+    public async Task Multi_line_issue_is_all_or_nothing()
+    {
+        var (depot, product) = await SeedStock(10);
+        var empty = await Create("/products", new { sku = "MS-1", name = "Mouse" });
+
+        var response = await Post("/issues", new
+        {
+            depotId = depot,
+            lines = new[] { new { productId = product, quantity = 3 }, new { productId = empty, quantity = 1 } }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(10, await Stock());
+    }
+
+    [Fact]
+    public async Task History_lists_newest_change_first()
+    {
+        var (depot, product) = await SeedStock(10);
+        await Issue(depot, product, 3);
+
+        var history = await _client.GetFromJsonAsync<JsonElement>("/movements");
+
+        Assert.Equal(2, history.GetArrayLength());
+        Assert.Equal(-3, history[0].GetProperty("change").GetInt32());
+        Assert.Equal("admin", history[0].GetProperty("by").GetString());
+        Assert.Equal("Acme", history[1].GetProperty("supplier").GetString());
+    }
+
     private Task<HttpResponseMessage> Post(string url, object body) => _client.PostAsJsonAsync(url, body);
 
     private Task<HttpResponseMessage> Issue(int depot, int product, int quantity) =>

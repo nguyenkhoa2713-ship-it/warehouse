@@ -35,3 +35,7 @@ tr.empty .num{color:var(--red);font-weight:600}
 .msg.ok{color:#1e6b3a;border-color:#1e6b3a}
 .msg.error{color:var(--red);border-color:var(--red)}
 @media(max-width:760px){.work{grid-template-columns:1fr}main{padding:14px}.add{flex-wrap:wrap}}
+
+tr.low .num{color:#8a5a00;font-weight:600}
+.scroll{overflow:auto;max-height:420px}
+.stock + .stock{margin-top:16px}
